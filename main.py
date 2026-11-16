@@ -14,6 +14,6 @@ if (__name__ == "__main__"):
     df = pd.read_parquet("hf://datasets/FronkonGames/steam-games-dataset/data/train-00000-of-00001.parquet")
 
     app = QApplication(sys.argv)
-    window = Window(df)
+    window = Window(df) # see window.py for main implementation
     window.show()
     sys.exit(app.exec())
