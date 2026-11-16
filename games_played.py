@@ -7,8 +7,9 @@ class GamesPlayed:
     data: pd.DataFrame
 
     def __init__(self, data):
-        if (data): self.data = data
+        self.data = data
         self.initial_overview()
 
     def initial_overview(self):
+        print(self.data)
         print("games_played")
