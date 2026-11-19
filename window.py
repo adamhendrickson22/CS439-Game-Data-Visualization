@@ -1,5 +1,6 @@
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvas
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout
 
 from publishing import Publishing
@@ -38,36 +39,54 @@ class Window(QWidget):
         self.button_recieved.clicked.connect(self.load_recieved)
 
         main_layout.addLayout(button_layout, 1)
-        self.figure = plt.figure(figsize=(12, 8))
-        self.canvas = FigureCanvas(self.figure)
-        main_layout.addWidget(self.canvas, 4)
+        plot_area_layout = QHBoxLayout()
 
+        self.figure = plt.figure(figsize=(16, 12))
+        self.canvas = FigureCanvas(self.figure)
+        plot_area_layout.addWidget(self.canvas, 4)
+
+        self.sub_controls = QVBoxLayout()
+        self.sub_controls.setAlignment(Qt.AlignmentFlag.AlignTop)
+        plot_area_layout.addLayout(self.sub_controls, 0)
+        main_layout.addLayout(plot_area_layout, 1)
+
+        self.current_view = None
         self.load_games_played()
 
     def clear_canvas(self):
         self.figure.clear()
+        self.current_view = None
+
+        # Clear any sub controls that you add in your class (see games_played)
+        while self.sub_controls.count() > 0:
+            item = self.sub_controls.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
 
     def load_games_played(self):
         self.clear_canvas()
-        GamesPlayed(self.df, self.figure)
-        self.canvas.draw()  # Refresh the canvas to render the new figure
+        self.current_view = GamesPlayed(self.df, self.figure)
+        self.sub_controls.addWidget(self.current_view.controls)
+        self.canvas.draw()
 
     def load_playtime(self):
         self.clear_canvas()
-        Playtime(self.df, self.figure)
+        self.current_view = Playtime(self.df, self.figure)
         self.canvas.draw()
 
     def load_publishing(self):
         self.clear_canvas()
-        Publishing(self.df, self.figure)
+        self.current_view = Publishing(self.df, self.figure)
         self.canvas.draw()
 
     def load_developers(self):
         self.clear_canvas()
-        Developers(self.df, self.figure)
+        self.current_view = Developers(self.df, self.figure)
         self.canvas.draw()
 
     def load_recieved(self):
         self.clear_canvas()
-        Recieved(self.df, self.figure)
+        self.current_view = Recieved(self.df, self.figure)
         self.canvas.draw()
