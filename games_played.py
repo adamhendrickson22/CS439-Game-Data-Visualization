@@ -38,7 +38,21 @@ class GamesPlayed:
 
         self.scroll_area.setWidget(self.scroll_content)
         self.controls_layout.addWidget(self.scroll_area)
+
         self.initial_overview()
+
+        # colorbar and original axs layout for restoration
+        self.cbar = None
+        self.orig_subplotspec = self.axs.get_subplotspec()
+        self.orig_pos = self.axs.get_position()
+    
+    def clear_cbar(self):
+        if self.cbar is not None:
+            self.cbar.remove()
+            self.cbar = None
+
+        self.axs.set_subplotspec(self.orig_subplotspec)
+        self.axs.set_position(self.orig_pos)
 
     def clear_view_controls(self):
         while (self.view_controls_layout.count() > 0):
@@ -51,25 +65,27 @@ class GamesPlayed:
     def on_view_changed(self, option):
         print("Changed to:", option)
         self.clear_view_controls()
+        self.clear_cbar()
         self.axs.clear()
 
         if (option == "Categorical Relevancy"):
-            self.categorical_relevancy("categories", n=5, include_other=True, normalize=True)
+            self.categorical_relevancy(n=5, column="categories", include_other=True, normalize=True)
         elif (option == "User Engagement"):
-            self.user_engagement()
+            self.user_engagement(n=5, max_games=250, x_metric="estimated_owners", group_col="genres", selected_group="All", log_x=True, log_y=True)
         elif (option == "Playtime Relevancy"):
-            self.playtime_relevancy(n=7, metric="average", window="forever", log_scale=False)
+            self.playtime_relevancy(n=10, metric="average", window="forever", log_scale=False, sort_by="peak_ccu")
 
         self.fig.canvas.draw()
 
     def initial_overview(self):
         print("games_played")
         self.axs = self.fig.add_subplot()
-        self.categorical_relevancy("categories", normalize=True, include_other=True, n=5)
+        self.categorical_relevancy(n=5, column="categories", normalize=True, include_other=True)
 
-    def playtime_relevancy(self, n, metric, window, log_scale, sort_by="peak_ccu"):
+    def playtime_relevancy(self, n, metric, window, log_scale, sort_by):
         MAX_N_GAMES = 25
 
+        # different playtime variants based on the dataset
         playtime_cols = {
             ("average", "forever"): "average_playtime_forever",
             ("average", "2weeks"): "average_playtime_2weeks",
@@ -77,6 +93,7 @@ class GamesPlayed:
             ("median", "2weeks"): "median_playtime_2weeks",
         }
 
+        # different metrics to sort by
         sort_map = {
             "peak_ccu": "peak_ccu",
             "playtime": "playtime",
@@ -91,7 +108,7 @@ class GamesPlayed:
             capped_n = max(1, min(top_n, MAX_N_GAMES))
             self.axs.clear()
             self.clear_view_controls()
-            self.playtime_relevancy(n=capped_n, metric=m, window=w, log_scale=use_log, sort_by=sort_key)
+            self.playtime_relevancy(capped_n, m, w, use_log, sort_key)
             self.fig.canvas.draw()
 
         def on_metric_changed(val):
@@ -115,6 +132,7 @@ class GamesPlayed:
         required_cols = ["name", "peak_ccu", target_col] + extra_cols
         available_cols = [c for c in required_cols if c in self.data.columns]
 
+        # parse the data values
         df = self.data[available_cols].copy()
         df["peak_ccu"] = pd.to_numeric(df.get("peak_ccu", 0)).fillna(0)
         df["playtime"] = pd.to_numeric(df.get(target_col, 0)).fillna(0)
@@ -123,14 +141,16 @@ class GamesPlayed:
         df["recommendations"] = pd.to_numeric(df.get("recommendations", 0)).fillna(0)
         df = df.dropna(subset=["name"])
 
+        # get the df for the top n games
         grouped = df.groupby("name", as_index=False)[["peak_ccu", "playtime", "positive", "negative", "recommendations"]].max()
         sort_col = sort_map[active_sort_key]
         grouped = grouped.sort_values(sort_col, ascending=False)
 
         max_allowed = max(1, min(len(grouped), MAX_N_GAMES))
         n = max(1, min(n, max_allowed))
-        top_df = grouped.head(n).iloc[::-1]
+        plot_df = grouped.head(n).iloc[::-1]
 
+        # create widgets
         organizer = QFrame(self.scroll_content)
         organizer_layout = QVBoxLayout(organizer)
 
@@ -186,24 +206,25 @@ class GamesPlayed:
 
         self.view_controls_layout.addWidget(organizer)
 
-        # make room for the colorbar
-        if not hasattr(self, "cbar") or self.cbar_ax is None:
-            self.cbar_ax = self.fig.add_axes([0.90, 0.15, 0.025, 0.80])
-            self.cbar = None
-        self.axs.set_position([0.25, 0.15, 0.60, 0.80])
-
         # get the playtime values
-        vals = top_df[sort_col].to_numpy(dtype=float)
-        playtime_vals = top_df["playtime"].to_numpy(dtype=float)
+        vals = plot_df[sort_col].to_numpy(dtype=float)
+        playtime_vals = plot_df["playtime"].to_numpy(dtype=float)
         max_playtime = max(float(np.max(playtime_vals)) if len(playtime_vals) else 1.0, 1.0)
         color_vals = playtime_vals / max_playtime # average playtime for colorbar
 
         # get colormap colors in increasing saturation
         cmap = mcolors.LinearSegmentedColormap.from_list("playtime_color", ["#eef4ff", "#7aa6f0", "#1d5fd6", "#0b3c9d"])
         norm = mcolors.Normalize(vmin=0.0, vmax=1.0)
-        bar_colors = cmap(norm(color_vals))
+        sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
 
-        y_pos = np.arange(len(top_df))
+        # make the colorbar
+        if self.cbar is None:
+            self.cbar = self.fig.colorbar(sm, ax=self.axs, fraction=0.05)
+        else:
+            self.cbar.update_normal(sm)
+        self.cbar.set_label(f"{metric} playtime ({window})")
+
+        y_pos = np.arange(len(plot_df))
         max_val = max(float(np.max(vals)) if len(vals) else 1.0, 1.0)
 
         # set the scale
@@ -217,7 +238,8 @@ class GamesPlayed:
             self.axs.set_xlim(left=0.0, right=max_val * 1.25)
 
         # draw the bars
-        bars = self.axs.barh(y_pos, plot_vals, color=bar_colors, edgecolor="#333333")
+        bar_colors = cmap(norm(color_vals))
+        bars = self.axs.barh(y_pos, plot_vals, color=bar_colors, edgecolor="black")
 
         # draw the text for the values
         for idx, bar in enumerate(bars):
@@ -226,20 +248,12 @@ class GamesPlayed:
             label_txt = f"{raw_val:.1f}" if sort_col == "playtime" else f"{int(raw_val):,}"
             self.axs.text(x_text, bar.get_y() + bar.get_height() / 2.0, label_txt, va="center", ha="left")
 
-
+        # set up plot
         metric_title = f"{metric}_playtime ({window})" if sort_col == "playtime" else sort_col
         self.axs.set_yticks(y_pos)
-        self.axs.set_yticklabels(top_df["name"])
+        self.axs.set_yticklabels(plot_df["name"])
         self.axs.set_xlabel(metric_title)
         self.axs.set_title(f"Top {n} games by {metric_title}")
-
-        # update the color bar
-        sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
-        if self.cbar is None:
-            self.cbar = self.fig.colorbar(sm, cax=self.cbar_ax)
-        else:
-            self.cbar.update_normal(sm)
-        self.cbar.set_label(f"{metric} playtime ({window})")
 
         # mouse events
         default_a = 1.0
@@ -247,8 +261,6 @@ class GamesPlayed:
         annot = self.axs.annotate("", xy=(0, 0), xytext=(10, 10), textcoords="offset points",
             bbox=dict(boxstyle="round", fc="white", alpha=0.92), annotation_clip=False, zorder=10)
         annot.set_visible(False)
-
-        records = top_df.to_dict("records")
 
         def reset_bars():
             for bar in bars:
@@ -273,7 +285,7 @@ class GamesPlayed:
                 for i, bar in enumerate(bars):
                     bar.set_alpha(default_a if i == matched_idx else ignored_a)
 
-                row = records[matched_idx]
+                row = plot_df.iloc[matched_idx]
                 total_reviews = row["positive"] + row["negative"]
                 pos_percent = (row["positive"] / total_reviews * 100.0) if total_reviews > 0 else 0.0
                 lines = [
@@ -294,40 +306,10 @@ class GamesPlayed:
 
         self.fig.canvas.mpl_connect("motion_notify_event", on_hover)
 
-    def categorical_relevancy(self, column, normalize, include_other, n):
+    def categorical_relevancy(self, n, column, normalize, include_other):
         # custom legend widget to get hover events from a row
-        class LegendRow(QWidget):
-            def __init__(self, idx, hex_color, cat_name, on_enter, on_leave, parent=None):
-                super().__init__(parent)
-                self.idx = idx
-                self.on_enter = on_enter
-                self.on_leave = on_leave
-
-                layout = QHBoxLayout(self)
-                layout.setContentsMargins(4, 2, 4, 2)
-                layout.setSpacing(8)
-
-                circle = QFrame(self)
-                circle.setMinimumSize(14, 14)
-                circle.setMaximumSize(14, 14)
-                circle.setStyleSheet(f"QFrame {{ background-color: {hex_color}; border-radius: 7px; }}")
-
-                label = QLabel(str(cat_name), self)
-
-                layout.addWidget(circle)
-                layout.addWidget(label)
-                layout.addStretch()
-
-            def enterEvent(self, event):
-                self.on_enter(self.idx)
-                super().enterEvent(event)
-
-            def leaveEvent(self, event):
-                self.on_leave()
-                super().leaveEvent(event)
-
         def highlight_from_legend(idx):
-            set_highlighted_alpha(idx)
+            set_alphas(idx)
             self.fig.canvas.draw_idle()
 
         def clear_legend_highlight():
@@ -336,34 +318,36 @@ class GamesPlayed:
             hover_line.set_visible(False)
             self.fig.canvas.draw_idle()
 
-        def rebuild_view(c, norm, other, new_n):
+        def rebuild_view(new_n, c, norm, other):
             self.axs.clear()
             self.clear_view_controls()
-            self.categorical_relevancy(c, norm, other, new_n)
+            self.categorical_relevancy(new_n, c, norm, other)
             self.fig.canvas.draw()
     
         def on_normalize_toggled(checked):
-            rebuild_view(column, checked, include_other, n)
+            rebuild_view(n, column, checked, include_other)
 
         def on_other_toggled(checked):
-            rebuild_view(column, normalize, checked, n)
+            rebuild_view(n, column, normalize, checked)
 
         def on_category_changed(new_column):
-            rebuild_view(new_column, normalize, include_other, n)
+            rebuild_view(n, new_column, normalize, include_other)
 
         def on_n_changed(new_n):
-            rebuild_view(column, normalize, include_other, new_n)
+            rebuild_view(new_n, column, normalize, include_other)
 
+        # make a df from the potential categories
         base_cols = [column, "release_date", "appID", "name"]
         df = self.data[base_cols].copy().dropna()
         df["year"] = pd.to_datetime(df["release_date"]).dt.year
 
-        categories = df.explode(column)
-        categories = categories.drop_duplicates(subset=[column, "year", "appID", "name"])
+        plot_df = df.explode(column)
+        plot_df = plot_df.drop_duplicates(subset=[column, "year", "appID", "name"])
 
-        total_cats = max(1, categories[column].nunique())
+        total_cats = max(1, plot_df[column].nunique())
         n = max(1, min(n, total_cats))
 
+        # create widgets
         organizer = QFrame(self.scroll_content)
         organizer_layout = QVBoxLayout(organizer)
 
@@ -402,22 +386,22 @@ class GamesPlayed:
 
         self.view_controls_layout.addWidget(organizer)
 
-        unique_years = np.sort(categories["year"].unique())
+        unique_years = np.sort(plot_df["year"].unique())
 
-        # construct categories df
-        n_categories = categories[column].value_counts().head(n).index.to_list()
+        # construct plot df
+        n_categories = plot_df[column].value_counts().head(n).index.to_list()
         if include_other:
             plot_categories = n_categories + ["Other"]
-            groups = categories[column].where(categories[column].isin(n_categories), "Other")
+            groups = plot_df[column].where(plot_df[column].isin(n_categories), "Other")
         else:
             plot_categories = n_categories
-            categories = categories[categories[column].isin(n_categories)]
-            groups = categories[column]
+            plot_df = plot_df[plot_df[column].isin(n_categories)]
+            groups = plot_df[column]
 
         # get the total number of games from every year for each category
         counts_per_year = []
         for c in plot_categories:
-            item_years = categories.loc[groups == c, "year"]
+            item_years = plot_df.loc[groups == c, "year"]
             counts = item_years.value_counts().reindex(unique_years, fill_value=0)
             counts_per_year.append(counts)
 
@@ -440,13 +424,7 @@ class GamesPlayed:
         legend_label = QLabel("Legend")
         legend_layout.addWidget(legend_label)
         legend_box.setObjectName("LegendBox")
-        legend_box.setStyleSheet("""
-            QFrame#LegendBox {
-                border: 1px solid #bdbdbd;
-                border-radius: 6px;
-                background-color: #ffffff;
-            }
-        """)
+        legend_box.setStyleSheet("QFrame#LegendBox { border: 1px solid #bdbdbd; border-radius: 6px; background: #fff; }")
 
         # calculate the percentage for the n games of the category
         for idx, cat_name in enumerate(plot_categories):
@@ -459,15 +437,15 @@ class GamesPlayed:
             else:
                 legend_text = f"{cat_name} - {int(total_val)}"
 
-            row = LegendRow(idx, hex_color, legend_text, highlight_from_legend, clear_legend_highlight, legend_box)
-            legend_layout.addWidget(row)
+            legend_row = LegendRow(idx, hex_color, legend_text, highlight_from_legend, clear_legend_highlight, legend_box)
+            legend_layout.addWidget(legend_row)
 
         self.view_controls_layout.addWidget(legend_box)
 
         # mouse events
         default_a = 1.0
         ignored_a = 0.5
-        hover_line = self.axs.axvline(x=unique_years[0], color="#444444", linewidth=1.5, alpha=0.8, visible=False, zorder=9)
+        hover_line = self.axs.axvline(x=unique_years[0], color="gray", linewidth=1.5, alpha=0.8, visible=False, zorder=9)
         annot = self.axs.annotate("", xy=(0,0), xytext=(12,12), textcoords="offset points",
                                   bbox=dict(boxstyle="round", fc="white", alpha=0.9), zorder=10)
 
@@ -475,7 +453,7 @@ class GamesPlayed:
             for graph in streamgraph:
                 graph.set_alpha(default_a)
 
-        def set_highlighted_alpha(idx):
+        def set_alphas(idx):
             for i, graph in enumerate(streamgraph):
                 graph.set_alpha(default_a if i == idx else ignored_a)
 
@@ -508,7 +486,7 @@ class GamesPlayed:
                     break
 
             if matched_idx is not None:            
-                set_highlighted_alpha(matched_idx)
+                set_alphas(matched_idx)
                 lines = [f"Year: {hovered_year}",
                      format_cat_line(matched_idx, year_idx)]
             else:
@@ -525,5 +503,290 @@ class GamesPlayed:
 
         self.fig.canvas.mpl_connect("motion_notify_event", on_hover)
 
-    def user_engagement(self):
-        pass
+    def user_engagement(self, n, max_games, x_metric, group_col, selected_group, log_x, log_y):
+        MAX_GAMES = 1000
+
+        def rebuild_view(new_n, new_max_games, new_x, new_col, new_group, new_log_x, new_log_y):
+            self.axs.clear()
+            self.clear_view_controls()
+            self.user_engagement(new_n, new_max_games, new_x, new_col, new_group, new_log_x, new_log_y)
+            self.fig.canvas.draw()
+
+        def on_n_changed(val):
+            rebuild_view(val, max_games, x_metric, group_col, selected_group, log_x, log_y)
+
+        def on_max_games_changed(val):
+            rebuild_view(n, val, x_metric, group_col, selected_group, log_x, log_y)
+
+        def on_x_changed(val):
+            rebuild_view(n, max_games, val, group_col, selected_group, log_x, log_y)
+
+        def on_col_changed(val):
+            rebuild_view(n, max_games, x_metric, val, "All", log_x, log_y)
+
+        def on_group_changed(val):
+            rebuild_view(n, max_games, x_metric, group_col, val, log_x, log_y)
+
+        def on_log_x_toggled(checked):
+            rebuild_view(n, max_games, x_metric, group_col, selected_group, checked, log_y)
+
+        def on_log_y_toggled(checked):
+            rebuild_view(n, max_games, x_metric, group_col, selected_group, log_x, checked)
+
+        # make a df from the potential categories
+        cols = [group_col, "name", "peak_ccu", "estimated_owners", "price", "positive", "negative"]
+        df = self.data[cols].copy().dropna(subset=["name", group_col])
+        df["peak_ccu"] = df["peak_ccu"].astype(float)
+        df["estimated_owners"] = df["estimated_owners"].astype(str).str.split("-").str[0].str.strip().astype(float)
+        df["price"] = df["price"].astype(float)
+
+        # get the metrics per game and assign the category
+        exploded = df.explode(group_col)
+        exploded[group_col] = exploded[group_col].astype(str).str.strip()
+
+        primary = exploded.groupby("name", as_index=False)[group_col].first()
+        games = df.groupby("name", as_index=False)[["peak_ccu", "estimated_owners", "price", "positive", "negative"]].max()
+        games[group_col] = games["name"].map(primary.set_index("name")[group_col])
+
+        total_cats = max(1, games[group_col].nunique())
+        n = max(1, min(n, total_cats))
+
+        # get the top games from the desired group
+        top_cats = games[group_col].value_counts().head(n).index.to_list()
+        games["group"] = games[group_col].where(games[group_col].isin(top_cats), "Other")
+
+        filter_options = ["All"] + top_cats + (["Other"] if (games["group"] == "Other").any() else [])
+        if selected_group not in filter_options:
+            selected_group = "All"
+
+        max_games = max(1, min(max_games, MAX_GAMES))
+
+        organizer = QFrame(self.scroll_content)
+        organizer_layout = QVBoxLayout(organizer)
+
+        # create the filtering widgets
+        for label_text, items, current, handler in [
+            ("Group by", ["genres", "categories"], group_col, on_col_changed),
+            ("Filter", filter_options, selected_group, on_group_changed),
+            ("X-axis", ["estimated_owners", "price"], x_metric, on_x_changed),
+        ]:
+            row = QWidget(organizer)
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.addWidget(QLabel(label_text, row))
+            dropdown = QComboBox(row)
+            dropdown.addItems(items)
+            dropdown.setCurrentText(current)
+            dropdown.currentTextChanged.connect(handler)
+            row_layout.addWidget(dropdown)
+            organizer_layout.addWidget(row)
+
+        log_x_cb = QCheckBox("Log scale X", organizer)
+        log_x_cb.setChecked(log_x)
+        log_x_cb.toggled.connect(on_log_x_toggled)
+        organizer_layout.addWidget(log_x_cb)
+
+        log_y_cb = QCheckBox("Log scale Y", organizer)
+        log_y_cb.setChecked(log_y)
+        log_y_cb.toggled.connect(on_log_y_toggled)
+        organizer_layout.addWidget(log_y_cb)
+
+        n_widget = QWidget(organizer)
+        n_layout = QVBoxLayout(n_widget)
+        n_layout.addWidget(QLabel(f"Top {group_col}: {n}", n_widget))
+        n_slider = QSlider(Qt.Orientation.Horizontal, n_widget)
+        n_slider.setMinimum(1)
+        n_slider.setMaximum(total_cats)
+        n_slider.setValue(n)
+        n_slider.valueChanged.connect(on_n_changed)
+        n_layout.addWidget(n_slider)
+        organizer_layout.addWidget(n_widget)
+
+        games_widget = QWidget(organizer)
+        games_layout = QVBoxLayout(games_widget)
+        games_layout.addWidget(QLabel(f"Total games: {max_games}", games_widget))
+        games_slider = QSlider(Qt.Orientation.Horizontal, games_widget)
+        games_slider.setMinimum(1)
+        games_slider.setMaximum(MAX_GAMES)
+        games_slider.setValue(max_games)
+        games_slider.valueChanged.connect(on_max_games_changed)
+        games_layout.addWidget(games_slider)
+        organizer_layout.addWidget(games_widget)
+
+        self.view_controls_layout.addWidget(organizer)
+
+        # create a df of the selected games
+        plot_df = games if selected_group == "All" else games[games["group"] == selected_group]
+        if log_x:
+            plot_df = plot_df[plot_df[x_metric] > 0]
+        if log_y:
+            plot_df = plot_df[plot_df["peak_ccu"] > 0]
+        plot_df = plot_df.sort_values("peak_ccu", ascending=False).head(max_games).reset_index(drop=True)
+
+        # set the color and size for the points based on the filtered options
+        plot_cats = top_cats + (["Other"] if "Other" in filter_options else [])
+        palette = [mcolors.to_hex(c) for c in plt.rcParams["axes.prop_cycle"].by_key()["color"]]
+        color_map = {cat: palette[i % len(palette)] for i, cat in enumerate(plot_cats)}
+
+        sizes = 35 + np.clip(plot_df["price"].to_numpy(dtype=float), 0, 60) * 3.0
+        point_colors = plot_df["group"].map(color_map).to_numpy()
+
+        x_vals = plot_df[x_metric].to_numpy(dtype=float)
+        scatter = self.axs.scatter(x_vals, plot_df["peak_ccu"], s=sizes, c=point_colors, edgecolor="black")
+
+        # draw the labels for up to 10 games
+        for i in range(min(10, len(plot_df))):
+            self.axs.annotate(plot_df.loc[i, "name"], (x_vals[i], plot_df.loc[i, "peak_ccu"]),
+                              xytext=(5, 5), textcoords="offset points", fontsize=8)
+
+        # plot setup
+        self.axs.set_xscale("log" if log_x else "linear")
+        self.axs.set_yscale("log" if log_y else "linear")
+        self.axs.set_xlabel(x_metric)
+        self.axs.set_ylabel("peak_ccu")
+        self.axs.set_title(f"peak_ccu vs {x_metric}")
+
+        # set alpha values on highlight
+        default_a = 1.0
+        ignored_a = 0.15
+        def set_alphas(active_group=None, hovered_idx=None):
+            rgba = mcolors.to_rgba_array(point_colors).copy()
+            edge_rgba = np.array([mcolors.to_rgba("black")] * len(rgba))
+            for i in range(len(rgba)):
+                if hovered_idx is not None:
+                    if i == hovered_idx:
+                        rgba[i, 3] = default_a
+                        edge_rgba[i, 3] = default_a
+                    else:
+                        rgba[i, 3] = ignored_a
+                        edge_rgba[i, 3] = ignored_a
+                elif active_group is not None:
+                    if plot_df["group"].to_numpy()[i] == active_group:
+                        rgba[i, 3] = default_a
+                        edge_rgba[i, 3] = default_a
+                    else:
+                        rgba[i, 3] = ignored_a
+                        edge_rgba[i, 3] = ignored_a
+                else:
+                    rgba[i, 3] = default_a
+                    edge_rgba[i, 3] = default_a
+            scatter.set_facecolors(rgba)
+            scatter.set_edgecolors(edge_rgba)
+
+        def highlight_from_legend(cat_name):
+            set_alphas(active_group=cat_name)
+            self.fig.canvas.draw_idle()
+
+        def clear_legend_highlight():
+            set_alphas()
+            annot.set_visible(False)
+            self.fig.canvas.draw_idle()
+
+        legend_box = QFrame(self.scroll_content)
+        legend_layout = QVBoxLayout(legend_box)
+        legend_layout.addWidget(QLabel("Legend"))
+        legend_box.setObjectName("LegendBox")
+        legend_box.setStyleSheet("QFrame#LegendBox { border: 1px solid #bdbdbd; border-radius: 6px; background: #fff; }")
+
+        # make category legend rows
+        visible_cats = plot_cats if selected_group == "All" else [selected_group]
+        for cat in visible_cats:
+            count = int((plot_df["group"] == cat).sum())
+            row_text = f"{cat} ({count})"
+            legend_row = LegendRow(cat, color_map[cat], row_text, highlight_from_legend, clear_legend_highlight, legend_box)
+            legend_layout.addWidget(legend_row)
+
+        self.view_controls_layout.addWidget(legend_box)
+
+        size_box = QFrame(self.scroll_content)
+        size_layout = QVBoxLayout(size_box)
+        size_layout.addWidget(QLabel("Price"))
+        size_box.setObjectName("SizeBox")
+        size_box.setStyleSheet("QFrame#SizeBox { border: 1px solid #bdbdbd; border-radius: 6px; background: #fff; }")
+
+        # make size legend rows
+        for price_val, label_txt in [(0, "Free"), (20, "$19.99"), (60, "$59.99")]:
+            d = int(2 * np.sqrt((35 + price_val * 3.0) / np.pi))
+            row = QWidget(size_box)
+            row_layout = QHBoxLayout(row)
+            row_layout.setContentsMargins(4, 2, 4, 2)
+            row_layout.setSpacing(8)
+            dot = QFrame(row)
+            dot.setFixedSize(d, d)
+            dot.setStyleSheet(f"QFrame {{ background-color: #cccccc; border-radius: {d // 2}px; border: 1px solid #333333; }}")
+            row_layout.addWidget(dot)
+            row_layout.addWidget(QLabel(label_txt, row))
+            row_layout.addStretch()
+            size_layout.addWidget(row)
+
+        self.view_controls_layout.addWidget(size_box)
+
+        # create annotations
+        annot = self.axs.annotate("", xy=(0, 0), xytext=(12, 12), textcoords="offset points",
+            bbox=dict(boxstyle="round", fc="white", alpha=0.9), zorder=10)
+        annot.set_visible(False)
+
+        # mouse events
+        def on_hover(event):
+            if event.inaxes != self.axs or event.xdata is None or event.ydata is None:
+                if annot.get_visible():
+                    annot.set_visible(False)
+                    set_alphas()
+                    self.fig.canvas.draw_idle()
+                return
+
+            matched_idx = None
+            contains, info = scatter.contains(event)
+            if contains and len(info["ind"]) > 0:
+                matched_idx = int(info["ind"][0])
+
+            if matched_idx is not None:
+                set_alphas(hovered_idx=matched_idx)
+
+                row = plot_df.iloc[matched_idx]
+                annot.xy = (event.xdata, event.ydata)
+                annot.set_text("\n".join([
+                    f"name: {row['name']}",
+                    f"{group_col}: {row['group']}",
+                    f"peak_ccu: {int(row['peak_ccu']):,}",
+                    f"estimated_owners: {int(row['estimated_owners']):,}",
+                    f"price: ${row['price']:.2f}",
+                ]))
+                annot.set_visible(True)
+            else:
+                annot.set_visible(False)
+                set_alphas()
+
+            self.fig.canvas.draw_idle()
+
+        self.fig.canvas.mpl_connect("motion_notify_event", on_hover)
+
+class LegendRow(QWidget):
+    def __init__(self, key, hex_color, text, on_enter, on_leave, parent=None):
+        super().__init__(parent)
+        self.key = key
+        self.on_enter = on_enter
+        self.on_leave = on_leave
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 2, 4, 2)
+        layout.setSpacing(8)
+
+        circle = QFrame(self)
+        circle.setMinimumSize(14, 14)
+        circle.setMaximumSize(14, 14)
+        circle.setStyleSheet(f"QFrame {{ background-color: {hex_color}; border-radius: 7px; }}")
+
+        label = QLabel(str(text), self)
+
+        layout.addWidget(circle)
+        layout.addWidget(label)
+        layout.addStretch()
+
+    def enterEvent(self, event):
+        self.on_enter(self.key)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self.on_leave()
+        super().leaveEvent(event)
