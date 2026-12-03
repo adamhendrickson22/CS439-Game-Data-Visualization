@@ -1,8 +1,7 @@
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvas
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout
-
+from PyQt6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QSizePolicy, QFormLayout
 from publishing import Publishing
 from playtime import Playtime
 from games_played import GamesPlayed
@@ -54,6 +53,10 @@ class Window(QWidget):
         self.load_games_played()
 
     def clear_canvas(self):
+        if self.current_view is not None:
+            if hasattr(self.current_view, "disconnect"):
+                self.current_view.disconnect()
+        
         self.figure.clear()
         self.current_view = None
 
@@ -79,6 +82,7 @@ class Window(QWidget):
     def load_publishing(self):
         self.clear_canvas()
         self.current_view = Publishing(self.df, self.figure)
+        self.sub_controls.addWidget(self.current_view.controls)
         self.canvas.draw()
 
     def load_developers(self):
