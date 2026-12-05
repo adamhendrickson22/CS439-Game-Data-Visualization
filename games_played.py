@@ -505,7 +505,7 @@ class GamesPlayed:
         self.fig.canvas.mpl_connect("motion_notify_event", on_hover)
 
     def user_engagement(self, n, max_games, x_metric, group_col, selected_group, log_x, log_y):
-        MAX_GAMES = 1000
+        MAX_GAMES = 500
 
         def rebuild_view(new_n, new_max_games, new_x, new_col, new_group, new_log_x, new_log_y):
             self.axs.clear()
@@ -550,13 +550,13 @@ class GamesPlayed:
         games[group_col] = games["name"].map(primary.set_index("name")[group_col])
 
         total_cats = max(1, games[group_col].nunique())
-        n = max(1, min(n, total_cats))
+        # n = max(1, min(n, total_cats))
 
         # get the top games from the desired group
-        top_cats = games[group_col].value_counts().head(n).index.to_list()
+        top_cats = games[group_col].value_counts().head(total_cats).index.to_list()
         games["group"] = games[group_col].where(games[group_col].isin(top_cats), "Other")
 
-        filter_options = ["All"] + top_cats + (["Other"] if (games["group"] == "Other").any() else [])
+        filter_options = ["All"] + top_cats #+ (["Other"] if (games["group"] == "Other").any() else [])
         if selected_group not in filter_options:
             selected_group = "All"
 
@@ -592,16 +592,16 @@ class GamesPlayed:
         log_y_cb.toggled.connect(on_log_y_toggled)
         organizer_layout.addWidget(log_y_cb)
 
-        n_widget = QWidget(organizer)
-        n_layout = QVBoxLayout(n_widget)
-        n_layout.addWidget(QLabel(f"Top {group_col}: {n}", n_widget))
-        n_slider = QSlider(Qt.Orientation.Horizontal, n_widget)
-        n_slider.setMinimum(1)
-        n_slider.setMaximum(total_cats)
-        n_slider.setValue(n)
-        n_slider.valueChanged.connect(on_n_changed)
-        n_layout.addWidget(n_slider)
-        organizer_layout.addWidget(n_widget)
+        # n_widget = QWidget(organizer)
+        # n_layout = QVBoxLayout(n_widget)
+        # n_layout.addWidget(QLabel(f"Top {group_col}: {n}", n_widget))
+        # n_slider = QSlider(Qt.Orientation.Horizontal, n_widget)
+        # n_slider.setMinimum(1)
+        # n_slider.setMaximum(total_cats)
+        # n_slider.setValue(n)
+        # n_slider.valueChanged.connect(on_n_changed)
+        # n_layout.addWidget(n_slider)
+        # organizer_layout.addWidget(n_widget)
 
         games_widget = QWidget(organizer)
         games_layout = QVBoxLayout(games_widget)
@@ -625,9 +625,9 @@ class GamesPlayed:
         plot_df = plot_df.sort_values("peak_ccu", ascending=False).head(max_games).reset_index(drop=True)
 
         # set the color and size for the points based on the filtered options
-        plot_cats = top_cats + (["Other"] if "Other" in filter_options else [])
+        # plot_cats = top_cats + (["Other"] if "Other" in filter_options else [])
         palette = [mcolors.to_hex(c) for c in plt.rcParams["axes.prop_cycle"].by_key()["color"]]
-        color_map = {cat: palette[i % len(palette)] for i, cat in enumerate(plot_cats)}
+        color_map = {cat: palette[i % len(palette)] for i, cat in enumerate(top_cats)}
 
         sizes = 35 + np.clip(plot_df["price"].to_numpy(dtype=float), 0, 60) * 3.0
         point_colors = plot_df["group"].map(color_map).to_numpy()
@@ -690,9 +690,10 @@ class GamesPlayed:
         legend_box.setStyleSheet("QFrame#LegendBox { border: 1px solid #bdbdbd; border-radius: 6px; background: #fff; }")
 
         # make category legend rows
-        visible_cats = plot_cats if selected_group == "All" else [selected_group]
+        visible_cats = top_cats if selected_group == "All" else [selected_group]
         for cat in visible_cats:
             count = int((plot_df["group"] == cat).sum())
+            if (count == 0): continue
             row_text = f"{cat} ({count})"
             legend_row = LegendRow(cat, color_map[cat], row_text, highlight_from_legend, clear_legend_highlight, legend_box)
             legend_layout.addWidget(legend_row)
