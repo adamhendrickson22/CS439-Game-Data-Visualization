@@ -129,7 +129,7 @@ class GamesPlayed:
         target_col = get_target_col(metric, window)
         active_sort_key = sort_by if sort_by in sort_map else "peak_ccu"
         extra_cols = ["positive", "negative", "recommendations"]
-        required_cols = ["name", "peak_ccu", target_col] + extra_cols
+        required_cols = ["name", "peak_ccu", "release_date", target_col] + extra_cols
         available_cols = [c for c in required_cols if c in self.data.columns]
 
         # parse the data values
@@ -142,7 +142,7 @@ class GamesPlayed:
         df = df.dropna(subset=["name"])
 
         # get the df for the top n games
-        grouped = df.groupby("name", as_index=False)[["peak_ccu", "playtime", "positive", "negative", "recommendations"]].max()
+        grouped = df.groupby("name", as_index=False)[["peak_ccu", "playtime", "positive", "negative", "recommendations", "release_date"]].max()
         sort_col = sort_map[active_sort_key]
         grouped = grouped.sort_values(sort_col, ascending=False)
 
@@ -220,8 +220,8 @@ class GamesPlayed:
         # make the colorbar
         if self.cbar is None:
             self.cbar = self.fig.colorbar(sm, ax=self.axs, fraction=0.05)
-        else:
-            self.cbar.update_normal(sm)
+        #else:
+            # self.cbar.update_normal(sm)
         self.cbar.set_label(f"{metric} playtime ({window})")
 
         y_pos = np.arange(len(plot_df))
@@ -289,11 +289,12 @@ class GamesPlayed:
                 total_reviews = row["positive"] + row["negative"]
                 pos_percent = (row["positive"] / total_reviews * 100.0) if total_reviews > 0 else 0.0
                 lines = [
-                    f"Game: {row['name']}",
-                    f"Peak CCU: {int(row['peak_ccu']):,}",
-                    f"{metric.capitalize()} Playtime ({window}): {row['playtime']:.1f}",
-                    f"Positive Reviews: {int(row['positive']):,} ({pos_percent:.0f}%)",
-                    f"Recommendations: {int(row['recommendations']):,}",
+                    f"Game: {row["name"]}",
+                    f"Release date: {str(row["release_date"])}",
+                    f"Peak CCU: {int(row["peak_ccu"]):,}",
+                    f"{metric.capitalize()} playtime ({window}): {row["playtime"]:.1f}",
+                    f"Positive reviews: {int(row["positive"]):,} ({pos_percent:.0f}%)",
+                    f"Reccomendations: {int(row["recommendations"]):,}",
                 ]
                 annot.xy = (event.xdata, event.ydata)
                 annot.set_text("\n".join(lines))
@@ -635,9 +636,9 @@ class GamesPlayed:
         scatter = self.axs.scatter(x_vals, plot_df["peak_ccu"], s=sizes, c=point_colors, edgecolor="black")
 
         # draw the labels for up to 10 games
-        for i in range(min(10, len(plot_df))):
-            self.axs.annotate(plot_df.loc[i, "name"], (x_vals[i], plot_df.loc[i, "peak_ccu"]),
-                              xytext=(5, 5), textcoords="offset points", fontsize=8)
+        # for i in range(min(10, len(plot_df))):
+        #     self.axs.annotate(plot_df.loc[i, "name"], (x_vals[i], plot_df.loc[i, "peak_ccu"]),
+        #                       xytext=(5, 5), textcoords="offset points", fontsize=8)
 
         # plot setup
         self.axs.set_xscale("log" if log_x else "linear")
@@ -746,11 +747,11 @@ class GamesPlayed:
                 row = plot_df.iloc[matched_idx]
                 annot.xy = (event.xdata, event.ydata)
                 annot.set_text("\n".join([
-                    f"name: {row['name']}",
-                    f"{group_col}: {row['group']}",
-                    f"peak_ccu: {int(row['peak_ccu']):,}",
-                    f"estimated_owners: {int(row['estimated_owners']):,}",
-                    f"price: ${row['price']:.2f}",
+                    f"Game: {row["name"]}",
+                    f"{group_col}: {row["group"]}",
+                    f"Peak CCU: {int(row["peak_ccu"]):,}",
+                    f"Estimated owners: {int(row["estimated_owners"]):,}",
+                    f"Price: ${row["price"]:.2f}",
                 ]))
                 annot.set_visible(True)
             else:
