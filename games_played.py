@@ -20,7 +20,7 @@ class GamesPlayed:
 
         self.dropdown_layout = QHBoxLayout()
         self.view_dropdown = QComboBox(self.controls)
-        self.view_dropdown.addItems(["Categorical Relevancy", "User Engagement", "Playtime Relevancy"])
+        self.view_dropdown.addItems(["Number of Games", "User Engagement", "User Playtime"])
         self.view_dropdown.currentTextChanged.connect(self.on_view_changed)
         self.dropdown_layout.addWidget(QLabel("Views"))
         self.dropdown_layout.addWidget(self.view_dropdown)
@@ -68,12 +68,12 @@ class GamesPlayed:
         self.clear_cbar()
         self.axs.clear()
 
-        if (option == "Categorical Relevancy"):
+        if (option == "Number of Games"):
             self.categorical_relevancy(n=5, column="categories", include_other=True, normalize=True)
         elif (option == "User Engagement"):
-            self.user_engagement(n=5, max_games=250, x_metric="estimated_owners", group_col="genres", selected_group="All", log_x=True, log_y=True)
-        elif (option == "Playtime Relevancy"):
-            self.playtime_relevancy(n=10, metric="average", window="forever", log_scale=False, sort_by="peak_ccu")
+            self.user_engagement(max_games=250, x_metric="estimated_owners", group_col="genres", selected_group="All", log_x=True, log_y=True)
+        elif (option == "User Playtime"):
+            self.playtime_relevancy(n=15, metric="average", window="forever", log_scale=False, sort_by="peak_ccu")
 
         self.fig.canvas.draw()
 
@@ -220,8 +220,6 @@ class GamesPlayed:
         # make the colorbar
         if self.cbar is None:
             self.cbar = self.fig.colorbar(sm, ax=self.axs, fraction=0.05)
-        #else:
-            # self.cbar.update_normal(sm)
         self.cbar.set_label(f"{metric} playtime ({window})")
 
         y_pos = np.arange(len(plot_df))
@@ -504,35 +502,32 @@ class GamesPlayed:
 
         self.fig.canvas.mpl_connect("motion_notify_event", on_hover)
 
-    def user_engagement(self, n, max_games, x_metric, group_col, selected_group, log_x, log_y):
+    def user_engagement(self, max_games, x_metric, group_col, selected_group, log_x, log_y):
         MAX_GAMES = 500
 
-        def rebuild_view(new_n, new_max_games, new_x, new_col, new_group, new_log_x, new_log_y):
+        def rebuild_view(new_max_games, new_x, new_col, new_group, new_log_x, new_log_y):
             self.axs.clear()
             self.clear_view_controls()
-            self.user_engagement(new_n, new_max_games, new_x, new_col, new_group, new_log_x, new_log_y)
+            self.user_engagement(new_max_games, new_x, new_col, new_group, new_log_x, new_log_y)
             self.fig.canvas.draw()
 
-        def on_n_changed(val):
-            rebuild_view(val, max_games, x_metric, group_col, selected_group, log_x, log_y)
-
         def on_max_games_changed(val):
-            rebuild_view(n, val, x_metric, group_col, selected_group, log_x, log_y)
+            rebuild_view(val, x_metric, group_col, selected_group, log_x, log_y)
 
         def on_x_changed(val):
-            rebuild_view(n, max_games, val, group_col, selected_group, log_x, log_y)
+            rebuild_view(max_games, val, group_col, selected_group, log_x, log_y)
 
         def on_col_changed(val):
-            rebuild_view(n, max_games, x_metric, val, "All", log_x, log_y)
+            rebuild_view(max_games, x_metric, val, "All", log_x, log_y)
 
         def on_group_changed(val):
-            rebuild_view(n, max_games, x_metric, group_col, val, log_x, log_y)
+            rebuild_view(max_games, x_metric, group_col, val, log_x, log_y)
 
         def on_log_x_toggled(checked):
-            rebuild_view(n, max_games, x_metric, group_col, selected_group, checked, log_y)
+            rebuild_view(max_games, x_metric, group_col, selected_group, checked, log_y)
 
         def on_log_y_toggled(checked):
-            rebuild_view(n, max_games, x_metric, group_col, selected_group, log_x, checked)
+            rebuild_view(max_games, x_metric, group_col, selected_group, log_x, checked)
 
         # make a df from the potential categories
         cols = [group_col, "name", "peak_ccu", "estimated_owners", "price", "positive", "negative"]
@@ -550,13 +545,12 @@ class GamesPlayed:
         games[group_col] = games["name"].map(primary.set_index("name")[group_col])
 
         total_cats = max(1, games[group_col].nunique())
-        # n = max(1, min(n, total_cats))
 
         # get the top games from the desired group
         top_cats = games[group_col].value_counts().head(total_cats).index.to_list()
-        games["group"] = games[group_col].where(games[group_col].isin(top_cats), "Other")
+        games["group"] = games[group_col].where(games[group_col].isin(top_cats))
 
-        filter_options = ["All"] + top_cats #+ (["Other"] if (games["group"] == "Other").any() else [])
+        filter_options = ["All"] + top_cats
         if selected_group not in filter_options:
             selected_group = "All"
 
@@ -592,17 +586,6 @@ class GamesPlayed:
         log_y_cb.toggled.connect(on_log_y_toggled)
         organizer_layout.addWidget(log_y_cb)
 
-        # n_widget = QWidget(organizer)
-        # n_layout = QVBoxLayout(n_widget)
-        # n_layout.addWidget(QLabel(f"Top {group_col}: {n}", n_widget))
-        # n_slider = QSlider(Qt.Orientation.Horizontal, n_widget)
-        # n_slider.setMinimum(1)
-        # n_slider.setMaximum(total_cats)
-        # n_slider.setValue(n)
-        # n_slider.valueChanged.connect(on_n_changed)
-        # n_layout.addWidget(n_slider)
-        # organizer_layout.addWidget(n_widget)
-
         games_widget = QWidget(organizer)
         games_layout = QVBoxLayout(games_widget)
         games_layout.addWidget(QLabel(f"Total games: {max_games}", games_widget))
@@ -634,11 +617,6 @@ class GamesPlayed:
 
         x_vals = plot_df[x_metric].to_numpy(dtype=float)
         scatter = self.axs.scatter(x_vals, plot_df["peak_ccu"], s=sizes, c=point_colors, edgecolor="black")
-
-        # draw the labels for up to 10 games
-        # for i in range(min(10, len(plot_df))):
-        #     self.axs.annotate(plot_df.loc[i, "name"], (x_vals[i], plot_df.loc[i, "peak_ccu"]),
-        #                       xytext=(5, 5), textcoords="offset points", fontsize=8)
 
         # plot setup
         self.axs.set_xscale("log" if log_x else "linear")
