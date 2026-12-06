@@ -54,6 +54,18 @@ class GamesPlayed:
         self.axs.set_subplotspec(self.orig_subplotspec)
         self.axs.set_position(self.orig_pos)
 
+    def position_annotation(self, annot, event, dx=12, dy=12):
+        bbox = self.axs.get_window_extent()
+        on_right_half = event.x > (bbox.x0 + bbox.width * 0.5)
+
+        if on_right_half:
+            annot.xytext = (-abs(dx), dy)
+            annot.set_ha("right")
+        else:
+            annot.xytext = (abs(dx), dy)
+            annot.set_ha("left")
+        annot.xy = (event.xdata, event.ydata)
+
     def clear_view_controls(self):
         while (self.view_controls_layout.count() > 0):
             item = self.view_controls_layout.takeAt(0)
@@ -229,12 +241,17 @@ class GamesPlayed:
         if log_scale:
             self.axs.set_xscale("log")
             plot_vals = np.maximum(vals, 1.0)
-            self.axs.set_xlim(left=1.0, right=max(float(np.max(plot_vals)) * 3.0, 10.0))
+            upper = max(float(np.max(plot_vals)) * 3.0, 10.0)
+            self.axs.set_xlim(left=1.0, right=upper)
+            ticks = [t for t in [1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000] if t <= upper]
+            self.axs.set_xticks(ticks)
+            self.axs.set_xticklabels([f"{t:,}" for t in ticks])
         else:
             self.axs.set_xscale("linear")
+            self.axs.xaxis.set_major_formatter(plt.ScalarFormatter())
             plot_vals = vals
             self.axs.set_xlim(left=0.0, right=max_val * 1.25)
-
+        
         # draw the bars
         bar_colors = cmap(norm(color_vals))
         bars = self.axs.barh(y_pos, plot_vals, color=bar_colors, edgecolor="black")
@@ -294,7 +311,7 @@ class GamesPlayed:
                     f"Positive reviews: {int(row["positive"]):,} ({pos_percent:.0f}%)",
                     f"Reccomendations: {int(row["recommendations"]):,}",
                 ]
-                annot.xy = (event.xdata, event.ydata)
+                self.position_annotation(annot, event, dx=12, dy=12)
                 annot.set_text("\n".join(lines))
                 annot.set_visible(True)
             else:
@@ -469,6 +486,7 @@ class GamesPlayed:
                 if annot.get_visible():
                     annot.set_visible(False)
                     self.fig.canvas.draw_idle()
+                    hover_line.set_visible(False)
                 return
 
             year_idx = int(np.argmin(np.abs(unique_years - event.xdata)))
@@ -495,7 +513,7 @@ class GamesPlayed:
                     if raw_counts_arr[idx, year_idx] > 0:
                         lines.append(format_cat_line(idx, year_idx))
 
-            annot.xy = (event.xdata, event.ydata)
+            self.position_annotation(annot, event, dx=12, dy=12)
             annot.set_text("\n".join(lines))
             annot.set_visible(True)
             self.fig.canvas.draw_idle()
@@ -537,12 +555,14 @@ class GamesPlayed:
         df["price"] = df["price"].astype(float)
 
         # get the metrics per game and assign the category
-        exploded = df.explode(group_col)
+        exploded = df.explode(group_col).dropna(subset=[group_col])
         exploded[group_col] = exploded[group_col].astype(str).str.strip()
-
+        exploded = exploded[exploded[group_col] != ""]
+    
         primary = exploded.groupby("name", as_index=False)[group_col].first()
         games = df.groupby("name", as_index=False)[["peak_ccu", "estimated_owners", "price", "positive", "negative"]].max()
         games[group_col] = games["name"].map(primary.set_index("name")[group_col])
+        games = games.dropna(subset=[group_col])
 
         total_cats = max(1, games[group_col].nunique())
 
@@ -608,7 +628,6 @@ class GamesPlayed:
         plot_df = plot_df.sort_values("peak_ccu", ascending=False).head(max_games).reset_index(drop=True)
 
         # set the color and size for the points based on the filtered options
-        # plot_cats = top_cats + (["Other"] if "Other" in filter_options else [])
         palette = [mcolors.to_hex(c) for c in plt.rcParams["axes.prop_cycle"].by_key()["color"]]
         color_map = {cat: palette[i % len(palette)] for i, cat in enumerate(top_cats)}
 
@@ -621,6 +640,25 @@ class GamesPlayed:
         # plot setup
         self.axs.set_xscale("log" if log_x else "linear")
         self.axs.set_yscale("log" if log_y else "linear")
+        if log_x:
+            x_min, x_max = self.axs.get_xlim()
+            xticks = [t for t in [0.01, 0.1, 1, 10, 100, 1_000, 10_000, 100_000, 1_000_000, 10_000_000, 100_000_000] if x_min <= t <= x_max]
+            self.axs.set_xticks(xticks)
+            if x_metric == "price":
+                self.axs.set_xticklabels([f"${t:,.0f}" if t >= 1 else f"${t:g}" for t in xticks])
+            else:
+                self.axs.set_xticklabels([f"{int(t):,}" if t >= 1 else f"{t:g}" for t in xticks])
+        else:
+            self.axs.xaxis.set_major_formatter(plt.ScalarFormatter())
+
+        if log_y:
+            y_min, y_max = self.axs.get_ylim()
+            yticks = [t for t in [1, 10, 100, 1_000, 10_000, 100_000, 1_000_000] if y_min <= t <= y_max]
+            self.axs.set_yticks(yticks)
+            self.axs.set_yticklabels([f"{t:,}" for t in yticks])
+        else:
+            self.axs.yaxis.set_major_formatter(plt.ScalarFormatter())
+
         self.axs.set_xlabel(x_metric)
         self.axs.set_ylabel("peak_ccu")
         self.axs.set_title(f"peak_ccu vs {x_metric}")
@@ -724,7 +762,7 @@ class GamesPlayed:
                 set_alphas(hovered_idx=matched_idx)
 
                 row = plot_df.iloc[matched_idx]
-                annot.xy = (event.xdata, event.ydata)
+                self.position_annotation(annot, event, dx=12, dy=12)
                 annot.set_text("\n".join([
                     f"Game: {row["name"]}",
                     f"{group_col}: {row["group"]}",
