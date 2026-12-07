@@ -10,6 +10,10 @@ if (__name__ == "__main__"):
 
     # You may have to install required packages to read from the online database
     # pip install huggingface_hub pyarrow fastparquet
+    # alternatively, you can create a virtualenvironment and install dependencies, i.e.
+    # python -m venv venv
+    # source venv/bin/activate  # On Windows: venv\Scripts\activate
+    # pip install -r requirements.txt
     # reading can also take a while...
     df = pd.read_parquet("hf://datasets/FronkonGames/steam-games-dataset/data/train-00000-of-00001.parquet")
 
