@@ -3,21 +3,21 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
+from matplotlib.backend_bases import MouseButton
 from matplotlib.patches import Patch
-from matplotlib.widgets import RectangleSelector
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg, NavigationToolbar2QT
-from PyQt6.QtWidgets import (QWidget, QLabel, QComboBox, QPushButton, QCheckBox, QDialog, QVBoxLayout,
-                             QTableWidget, QTableWidgetItem, QSizePolicy, QSlider, QMessageBox, QApplication)
+from PyQt6.QtWidgets import (QWidget, QLabel, QComboBox, QPushButton, QDialog, QVBoxLayout,
+                             QTableWidget, QTableWidgetItem, QSizePolicy, QSlider, QApplication)
 from PyQt6.QtCore import Qt
 
 MIN_AGE_DAYS = 365 # games younger than this haven't had time to build an audience
 MIN_COHORT = 20 # release-year cohorts smaller than this are hidden in trend charts
 MIN_ARCH_GAMES = 10 # archetypes with fewer games than this are hidden
 
-F2P, PAID, PAID_IAP = "Free-to-Play", "Paid", "Paid + In-App Purchases"
-GROUP_ORDER = [PAID, F2P, PAID_IAP]
-GROUP_COLOR_IDX = {PAID: 0, F2P: 1, PAID_IAP: 2} # index into the matplotlib color cycle
+F2P, PAID = "Free-to-Play", "Paid"
+GROUP_ORDER = [PAID, F2P]
+GROUP_COLOR_IDX = {PAID: 0, F2P: 1} # index into the matplotlib color cycle
 
 ARCHETYPES = [
     "F2P Competitive Action",
@@ -30,34 +30,12 @@ ARCHETYPES = [
     "Paid Multiplayer",
     "Other Paid",
 ]
-VIEWS = ["F2P vs Paid Dashboard", "Archetype Dashboard"]
-CHARTS = ["Distribution", "Cumulative (ECDF)", "Trend by release year"]
+DASHBOARD_TITLE = "F2P vs Paid Dashboard"
+CHARTS = ["Distribution", "Trend by release year"]
 PATTERN_METRICS = ["Recent hours per day", "Heavy-player skew (mean / median)", "Recent share of lifetime hours"]
 BAR_METRICS = ["Median lifetime hours", "Median rating (%)", "% still played (games 1yr+ old)",
                "Recent share of lifetime hours (%)", "Median price ($)", "Number of games"]
 PRICE_BANDS = ["All prices", "Free", "Under $10", "$10-20", "Over $20"]
-
-ABOUT = {
-    VIEWS[0]: ("Free-to-Play = $0 with the Free To Play genre. Free demos/tools without that genre are excluded.\n\n"
-               "Top-left: lifetime playtime per owner. Top-right: a play-pattern proxy. Steam does NOT publish "
-               "per-session data, so true session length can't be measured. The proxies come from the 2-week "
-               "playtime stats: recent hours per day (a ceiling on typical daily play, not a session), how far the "
-               "average sits above the median (a few heavy players dominate), and the share of a game's lifetime "
-               "hours played recently.\n\n"
-               "Bottom: every dot is a game (marker size = estimated owners). Click a dot or a group's curve to "
-               "select; Ctrl/Shift-click adds to the selection; Box select drags a rectangle. Selected games are "
-               "overlaid in black on the top charts. Click a legend entry to mute a group. Double-click or use "
-               "'See more info' for details on the selection."),
-    VIEWS[1]: ("Archetypes come from store tags and price only (not playtime or ratings).\n"
-               "- F2P Competitive Action: free + F2P + Action + PvP\n"
-               "- F2P Live-service (gacha-like): free + F2P + in-app purchases + RPG/Strategy/Sim/Casual/Adventure\n"
-               "- Cozy / Casual Indie: paid + Indie + Casual/Sim/Adventure, no Action/PvP/violence\n"
-               "- Premium Single-player: paid, non-indie, single-player, $20+\n\n"
-               "Top-left: each bubble is an archetype's median game (area = number of games). Top-right: a metric "
-               "of your choice per archetype. Bottom: every game. Click a bubble, bar or dot to select (archetypes "
-               "select all of their games); the black X on the map marks the median of your selection."),
-}
-
 
 class Playtime:
     def __init__(self, data: pd.DataFrame, fig, parent=None):
@@ -65,7 +43,6 @@ class Playtime:
         self.canvas = fig.canvas
         self.axs = []
         self.selected, self.muted = set(), set()
-        self.selector = None
         self.dialog = None
         self.scatter, self.scatter_ax = None, None
         self.plot_df = pd.DataFrame()
@@ -87,12 +64,7 @@ class Playtime:
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
 
-        heading = QLabel("Visualization Controls")
-        heading.setStyleSheet("font-size: 14px; font-weight: bold;")
-        layout.addWidget(heading)
 
-        self.view_dropdown = QComboBox()
-        self.view_dropdown.addItems(VIEWS)
         self.stat = QComboBox()
         self.stat.addItems(["average", "median"])
         self.genre = QComboBox()
@@ -106,12 +78,9 @@ class Playtime:
         self.bar_metric = QComboBox()
         self.bar_metric.addItems(BAR_METRICS)
 
-        self.rows = {}
-        for key, label, widget in [("view", "View", self.view_dropdown), ("stat", "Playtime stat", self.stat),
-                                   ("genre", "Genre", self.genre), ("price", "Price band", self.price_band),
-                                   ("chart", "Chart (top panels)", self.chart),
-                                   ("pattern", "Play-pattern proxy (no session data)", self.pattern),
-                                   ("bar", "Archetype bar metric", self.bar_metric)]:
+        for label, widget in [("Playtime stat", self.stat), ("Genre", self.genre), ("Price band", self.price_band),
+                              ("Chart", self.chart),
+                              ("Play-pattern proxy (no session data)", self.pattern)]:
             row = QWidget()
             row_layout = QVBoxLayout(row)
             row_layout.setContentsMargins(0, 0, 0, 0)
@@ -119,13 +88,6 @@ class Playtime:
             row_layout.addWidget(QLabel(label))
             row_layout.addWidget(widget)
             layout.addWidget(row)
-            self.rows[key] = row
-
-        self.split_paid = QCheckBox("Split paid by in-app purchases")
-        layout.addWidget(self.split_paid)
-        self.log = QCheckBox("Log X")
-        self.log.setChecked(True)
-        layout.addWidget(self.log)
 
         self.min_reviews = QSlider(Qt.Orientation.Horizontal)
         self.min_reviews.setRange(1, 2000)
@@ -148,35 +110,28 @@ class Playtime:
         layout.addWidget(self.max_games)
 
         layout.addSpacing(6)
-        self.box = QCheckBox("Box select")
-        layout.addWidget(self.box)
+        right_click_hint = QLabel("Right-click an item to deselect; empty chart space clears the selection.")
+        right_click_hint.setWordWrap(True)
+        layout.addWidget(right_click_hint)
         reset = QPushButton("Reset selection")
         layout.addWidget(reset)
         self.more_info = QPushButton("See more info")
         self.more_info.hide()
         layout.addWidget(self.more_info)
-        about = QPushButton("About these charts")
-        layout.addWidget(about)
         layout.addStretch(1)
 
-        self.view_dropdown.currentIndexChanged.connect(self.on_view_changed)
-        for combo in [self.stat, self.genre, self.price_band, self.chart, self.pattern, self.bar_metric]:
+        for combo in [self.stat, self.genre, self.price_band, self.chart, self.pattern]:
             combo.currentIndexChanged.connect(self.draw)
-        self.split_paid.toggled.connect(self.draw)
-        self.log.toggled.connect(self.draw)
         self.min_reviews.sliderMoved.connect(lambda v: self.review_label.setText(f"Minimum reviews: {v:,}"))
         self.min_reviews.valueChanged.connect(self.on_slider)
         self.max_games.sliderMoved.connect(lambda v: self.games_label.setText(f"Games plotted: {v:,}"))
         self.max_games.valueChanged.connect(self.on_slider)
-        self.box.toggled.connect(self.toggle_box)
         reset.clicked.connect(self.reset_selection)
         self.more_info.clicked.connect(self.open_selection_dialog)
-        about.clicked.connect(self.show_about)
 
         self.cids = [self.canvas.mpl_connect('motion_notify_event', self.hover),
                      self.canvas.mpl_connect('button_press_event', self.click),
                      self.canvas.mpl_connect('pick_event', self.pick)]
-        self.update_row_visibility()
         self.initial_overview()
 
     def prepare(self, data):
@@ -210,7 +165,6 @@ class Playtime:
         f2p = has(gs, "Free To Play")
         iap = has(cats, "In-App Purchases")
         df["is_f2p"] = free & f2p
-        df["has_iap"] = iap
 
         action, indie = has(gs, "Action"), has(gs, "Indie")
         pvp = has(cats, "PvP") | has(cats, "Online PvP")
@@ -252,15 +206,11 @@ class Playtime:
             df = df[df["price"] >= 20]
         return df
 
-    def assign_groups(self, df, split_paid):
+    def assign_groups(self, df):
         g = pd.Series(np.nan, index=df.index, dtype=object)
         paid = df["price"] > 0
         g[df["is_f2p"]] = F2P
-        if split_paid:
-            g[paid & ~df["has_iap"]] = PAID
-            g[paid & df["has_iap"]] = PAID_IAP
-        else:
-            g[paid] = PAID
+        g[paid] = PAID
         return g
 
     def partial_spearman(self, df, x, y, controls):
@@ -291,29 +241,10 @@ class Playtime:
         d["v"] = d["recent_share"] * 100.0
         return d, "% of lifetime hours played in the last 2 weeks", False, "%"
 
-    def update_row_visibility(self):
-        f2p = self.view_dropdown.currentIndex() == 0
-        for key in ["chart", "pattern"]:
-            self.rows[key].setVisible(f2p)
-        self.split_paid.setVisible(f2p)
-        self.rows["bar"].setVisible(not f2p)
-
-    def on_view_changed(self, *_):
-        self.muted.clear()
-        self.update_row_visibility()
-        self.initial_overview()
-
     def on_slider(self, *_):
         self.review_label.setText(f"Minimum reviews: {self.min_reviews.value():,}")
         self.games_label.setText(f"Games plotted: {self.max_games.value():,}")
         self.initial_overview()
-
-    def show_about(self):
-        QMessageBox.information(self.controls, "About these charts", ABOUT[self.view_dropdown.currentText()])
-
-    def toggle_box(self, enabled):
-        if self.selector is not None:
-            self.selector.set_active(enabled)
 
     def reset_selection(self):
         self.selected.clear()
@@ -324,10 +255,6 @@ class Playtime:
         self.draw()
 
     def draw(self, *_):
-        if self.selector is not None:
-            self.selector.set_active(False)
-            self.selector.disconnect_events()
-            self.selector = None
         self.fig.clear()
         self.fig.set_layout_engine('constrained')
         gs = self.fig.add_gridspec(3, 2, height_ratios=[1.2, .18, 1])
@@ -340,16 +267,14 @@ class Playtime:
         self.scatter = None
         self.plot_df = pd.DataFrame()
 
-        f2p_view = self.view_dropdown.currentIndex() == 0
         stat = self.stat.currentText()
         df = self.filtered(self.min_reviews.value())
         df = self.apply_filters(df, self.genre.currentText(), self.price_band.currentText())
         df = df[df[f"{stat}_hrs_forever"] > 0].dropna(subset=["rating"]).copy()
         df["x"] = df[f"{stat}_hrs_forever"]
         df["y"] = df["rating"]
-        df["group"] = self.assign_groups(df, self.split_paid.isChecked())
-        if f2p_view:
-            df = df.dropna(subset=["group"])
+        df["group"] = self.assign_groups(df)
+        df = df.dropna(subset=["group"])
         self.cur = df
 
         for ax in [*self.axs, self.scatter_ax]:
@@ -362,34 +287,24 @@ class Playtime:
         if len(df) == 0:
             for ax in [*self.axs, self.scatter_ax]:
                 ax.text(.5, .5, 'No games match these filters', transform=ax.transAxes, ha='center')
-            self.fig.suptitle(self.view_dropdown.currentText())
+            self.fig.suptitle(DASHBOARD_TITLE)
             self.highlight()
             return
 
-        if f2p_view:
-            cats = [g for g in GROUP_ORDER if (df["group"] == g).any()]
-            pal = self.palette()
-            self.colors = {g: pal[GROUP_COLOR_IDX[g]] for g in GROUP_ORDER}
-            cat_col = "group"
-            self.draw_f2p(ax_tl, ax_tr, df, stat, cats)
-        else:
-            cats = [a for a in ARCHETYPES if (df["archetype"] == a).any()]
-            self.colors = self.category_colors(ARCHETYPES)
-            cat_col = "archetype"
-            self.draw_archetypes(ax_tl, ax_tr, df, stat)
+        cats = [g for g in GROUP_ORDER if (df["group"] == g).any()]
+        pal = self.palette()
+        self.colors = {g: pal[GROUP_COLOR_IDX[g]] for g in GROUP_ORDER}
+        self.draw_f2p(ax_tl, ax_tr, df, stat, cats)
 
         legend = legend_ax.legend(handles=[Patch(color=self.colors[c], label=c) for c in cats], loc='center',
-                                  ncol=3 if f2p_view else 5, fontsize=8, frameon=False)
+                                  ncol=3, fontsize=8, frameon=False)
         for p, t, c in zip(legend.get_patches(), legend.get_texts(), cats):
             for artist in (p, t):
                 artist.set_picker(True)
                 self.legend_map[artist] = c
 
-        self.draw_scatter(df, stat, cat_col)
-        self.selector = RectangleSelector(self.scatter_ax, self.select_rectangle, button=[1], minspanx=5, minspany=5,
-                                          spancoords='pixels', useblit=False)
-        self.toggle_box(self.box.isChecked())
-        self.fig.suptitle(self.view_dropdown.currentText())
+        self.draw_scatter(df, stat)
+        self.fig.suptitle(DASHBOARD_TITLE)
         self.highlight()
 
     def palette(self):
@@ -407,6 +322,7 @@ class Playtime:
             ax.set_title(title)
             return None
         stats = {}
+        trend_years = {}
         for g in groups:
             v = d.loc[d["group"] == g, "v"]
             stats[g] = dict(n=len(v), median=v.median(), mean=v.mean(), q1=v.quantile(0.25), q3=v.quantile(0.75))
@@ -428,15 +344,13 @@ class Playtime:
                 counts, _ = np.histogram(v, bins=edges)
                 main = ax.stairs(counts / len(v), edges, fill=True, alpha=0.4, color=c, edgecolor=c, linewidth=1.5)
                 artists[g].append((main, 0.4))
-            elif chart == "Cumulative (ECDF)":
-                main, = ax.step(v, np.arange(1, len(v) + 1) / len(v), where="post", color=c, linewidth=2)
-                artists[g].append((main, 1.0))
             else:
                 med = sub.groupby("year")["v"].median()
                 cnt = sub.groupby("year").size()
                 med = med[(cnt[med.index] >= MIN_COHORT) & (med.index >= 2010)]
                 main, = ax.plot(med.index, med.values, marker="o", linewidth=2, color=c)
                 artists[g].append((main, 1.0))
+                trend_years[g] = med.index.to_numpy()
             if chart != "Trend by release year":
                 vline = ax.axvline(stats[g]["median"], color=c, linestyle="--", linewidth=1.5)
                 artists[g].append((vline, 1.0))
@@ -453,11 +367,23 @@ class Playtime:
         ax.set_title(title + ("" if chart == "Trend by release year" else "  (dashed = median)"), fontsize=10)
         ax.grid(alpha=.2)
 
-        panel = dict(ax=ax, d=d, groups=groups, stats=stats, artists=artists, edges=edges, chart=chart, unit=unit, name=hover_name)
+        panel = dict(ax=ax, d=d, groups=groups, stats=stats, artists=artists, edges=edges, chart=chart, unit=unit,
+                     name=hover_name, trend_years=trend_years)
 
         def hit(event):
             for g in reversed(groups):
-                if artists[g][0][0].contains(event)[0]:
+                artist = artists[g][0][0]
+                found, details = artist.contains(event)
+                if found:
+                    if chart == "Trend by release year":
+                        indices = np.asarray(details["ind"], dtype=int)
+                        points = artist.get_transform().transform(artist.get_xydata()[indices])
+                        nearest = indices[np.argmin(np.sum((points - [event.x, event.y]) ** 2, axis=1))]
+                        year = int(trend_years[g][nearest])
+                        cohort = d.index[(d["group"] == g) & (d["year"] == year)]
+                        text = "\n".join([g, f"Release year: {year}", f"Games: {len(cohort):,}",
+                                          "Click to select this year's games"])
+                        return ("cohort", cohort, (event.xdata, event.ydata), text)
                     s = stats[g]
                     text = "\n".join([g, f"Games: {s['n']:,}", f"Median: {s['median']:.2f} {unit}", f"Mean: {s['mean']:.2f} {unit}",
                                       f"Middle 50%: {s['q1']:.2f} - {s['q3']:.2f} {unit}", "Click to select these games"])
@@ -527,8 +453,7 @@ class Playtime:
         bubbles = ax_map.scatter(res["x"], res["y"], s=sizes, c=point_colors, edgecolor="black", zorder=3)
         for _, r in res.iterrows():
             ax_map.annotate(r["name"], (r["x"], r["y"]), xytext=(6, 8), textcoords="offset points", fontsize=7, zorder=4)
-        if self.log.isChecked():
-            ax_map.set_xscale("log")
+        ax_map.set_xscale("log")
         ax_map.set_xlabel(f"{stat} lifetime playtime (hours), median game")
         ax_map.set_ylabel("positive review share (%), median game")
         ax_map.set_title("Archetype map (bubble area = number of games)", fontsize=10)
@@ -593,12 +518,11 @@ class Playtime:
         self.overlay_fn = overlay
 
     #
-    def draw_scatter(self, df, stat, cat_col):
+    def draw_scatter(self, df, stat):
         ax = self.scatter_ax
         self.plot_df = df.sample(min(self.max_games.value(), len(df)), random_state=0)
         pdf = self.plot_df
-        self.point_colors = mcolors.to_rgba_array(pdf[cat_col].map(self.colors).to_numpy())
-        self.point_cats = pdf[cat_col].to_numpy()
+        self.point_colors = mcolors.to_rgba_array(pdf["group"].map(self.colors).to_numpy())
         sizes = 12 + 16 * np.log10(pdf["owners_mid"].to_numpy() + 1.0)
         self.scatter = ax.scatter(pdf["x"], pdf["y"], s=sizes, c=self.point_colors, edgecolor="black", linewidth=.3)
 
@@ -607,10 +531,9 @@ class Playtime:
             grp = df.groupby(bins, observed=True)
             ax.plot(grp["x"].median().to_numpy(), grp["y"].median().to_numpy(), color="black", linewidth=2, linestyle="--", zorder=5)
 
-        if self.log.isChecked():
-            ax.set_xscale("log")
+        ax.set_xscale("log")
         ax.set_ylim(max(0, float(df["y"].min()) - 2), min(100, float(df["y"].max()) + 2))
-        ax.set_xlabel(f"{stat} lifetime playtime (hours)" if cat_col == "group" else f"{stat} lifetime playtime (hours), individual games")
+        ax.set_xlabel(f"{stat} lifetime playtime (hours)")
         ax.set_ylabel("positive review share (%)")
         controls = ["price", "n_reviews"]
         rho = self.partial_spearman(df, "x", "y", controls)
@@ -649,36 +572,55 @@ class Playtime:
         self.canvas.draw_idle()
 
     def click(self, event):
-        if event.inaxes is None or event.button != 1:
+        if event.inaxes is None:
             return
         ax = event.inaxes
-        if ax in self.panel_hit and self.panel_hit[ax] is not None:
-            hit = self.panel_hit[ax](event)
-            if hit is not None:
-                kind, val, _, _ = hit
-                modifiers = QApplication.keyboardModifiers()
-                additive = bool(modifiers & Qt.KeyboardModifier.ShiftModifier or modifiers & Qt.KeyboardModifier.ControlModifier)
-                if not additive:
-                    self.selected.clear()
+        hit = self.panel_hit[ax](event) if ax in self.panel_hit and self.panel_hit[ax] is not None else None
 
-                if kind == "group":
-                    sub = self.cur[self.cur["group"] == val]
-                    if additive and self.selected.issuperset(sub.index):
-                        self.selected.difference_update(sub.index)
-                    else:
-                        self.selected.update(sub.index)
-                elif kind == "archetype":
-                    sub = self.cur[self.cur["archetype"] == val]
-                    if additive and self.selected.issuperset(sub.index):
-                        self.selected.difference_update(sub.index)
-                    else:
-                        self.selected.update(sub.index)
-                elif kind == "scatter":
-                    if val in self.selected:
-                        self.selected.remove(val)
-                    else:
-                        self.selected.add(val)
-                self.highlight()
+        if event.button == MouseButton.RIGHT:
+            if hit is None:
+                self.selected.clear()
+            else:
+                kind, val, _, _ = hit
+                if kind == "scatter":
+                    self.selected.discard(val)
+                elif kind == "cohort":
+                    self.selected.difference_update(val)
+                else:
+                    self.selected.difference_update(self.cur.index[self.cur["group"] == val])
+            self.highlight()
+            return
+
+        if event.button != MouseButton.LEFT or hit is None:
+            return
+
+        kind, val, _, _ = hit
+        modifiers = QApplication.keyboardModifiers()
+        additive = bool(modifiers & Qt.KeyboardModifier.ShiftModifier or modifiers & Qt.KeyboardModifier.ControlModifier)
+        if not additive:
+            self.selected.clear()
+
+        if kind == "group":
+            sub = self.cur[self.cur["group"] == val]
+            if additive and self.selected.issuperset(sub.index):
+                self.selected.difference_update(sub.index)
+            else:
+                self.selected.update(sub.index)
+        elif kind == "cohort":
+            if additive and self.selected.issuperset(val):
+                self.selected.difference_update(val)
+            else:
+                self.selected.update(val)
+        elif kind == "scatter":
+            if val in self.selected:
+                self.selected.remove(val)
+            else:
+                self.selected.add(val)
+        self.highlight()
+
+    def disconnect(self):
+        for cid in self.cids:
+            self.canvas.mpl_disconnect(cid)
 
     def pick(self, event):
         artist = event.artist
@@ -690,59 +632,28 @@ class Playtime:
                 self.muted.add(c)
             self.highlight()
 
-    def select_rectangle(self, epress, erelease):
-        if epress.inaxes != self.scatter_ax or erelease.inaxes != self.scatter_ax:
-            return
-        x1, y1 = epress.xdata, epress.ydata
-        x2, y2 = erelease.xdata, erelease.ydata
-        xmin, xmax = sorted([x1, x2])
-        ymin, ymax = sorted([y1, y2])
-        pdf = self.plot_df
-        mask = (pdf["x"] >= xmin) & (pdf["x"] <= xmax) & (pdf["y"] >= ymin) & (pdf["y"] <= ymax)
-        matched = pdf.index[mask]
-        modifiers = QApplication.keyboardModifiers()
-        additive = bool(modifiers & Qt.KeyboardModifier.ShiftModifier or modifiers & Qt.KeyboardModifier.ControlModifier)
-        if not additive:
-            self.selected.clear()
-        self.selected.update(matched)
-        self.highlight()
-
     def highlight(self):
+        for overlay in self.overlays:
+            overlay.remove()
+        self.overlays = []
+
         if self.overlay_fn is not None:
-            overlays = self.overlay_fn()
-        else:
-            overlays = []
+            self.overlays.extend(self.overlay_fn())
         if self.scatter is not None:
             pdf = self.plot_df
             colors = self.point_colors.copy()
-            if self.view_dropdown.currentIndex() == 0:
-                for i, (_, r) in enumerate(pdf.iterrows()):
-                    g = r["group"]
-                    if g in self.muted:
-                        colors[i, 3] = 0.08
-                    elif self.selected and r.name not in self.selected:
-                        colors[i, 3] = 0.15
-                    else:
-                        colors[i, 3] = 0.9
-            else:
-                sel_arch = set(self.cur.loc[self.cur.index.isin(self.selected), "archetype"])
-                for i, cat in enumerate(self.point_cats):
-                    if cat in self.muted:
-                        colors[i, 3] = 0.08
-                    elif sel_arch and cat not in sel_arch:
-                        colors[i, 3] = 0.15
-                    else:
-                        colors[i, 3] = 0.95
+            for i, (_, r) in enumerate(pdf.iterrows()):
+                g = r["group"]
+                if g in self.muted:
+                    colors[i, 3] = 0.08
+                elif self.selected and r.name not in self.selected:
+                    colors[i, 3] = 0.15
+                else:
+                    colors[i, 3] = 0.9
             self.scatter.set_facecolors(colors)
             self.scatter.set_edgecolors([(0, 0, 0, c[3]) for c in colors])
         
         if self.scatter_ax is not None:
-            for o in self.overlays:
-                try:
-                    o.remove()
-                except:
-                    pass
-            self.overlays = []
             if self.selected and self.scatter is not None:
                 sel_df = self.plot_df[self.plot_df.index.isin(self.selected)]
                 if len(sel_df) > 0:

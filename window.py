@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvas
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QSizePolicy, QFormLayout
+from PyQt6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QSizePolicy, QFormLayout, QScrollArea
 from publishing import Publishing
 from playtime import Playtime
 from games_played import GamesPlayed
@@ -77,6 +77,12 @@ class Window(QWidget):
     def load_playtime(self):
         self.clear_canvas()
         self.current_view = Playtime(self.df, self.figure)
+        controls_scroll = QScrollArea()
+        controls_scroll.setWidgetResizable(True)
+        controls_scroll.setMinimumWidth(220)
+        controls_scroll.setMaximumWidth(270)
+        controls_scroll.setWidget(self.current_view.controls)
+        self.sub_controls.addWidget(controls_scroll)
         self.canvas.draw()
 
     def load_publishing(self):
