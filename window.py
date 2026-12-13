@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_qtagg import FigureCanvas
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QSizePolicy, QFormLayout
+from PyQt6.QtWidgets import QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QSizePolicy, QFormLayout, QScrollArea
 from publishing import Publishing
 from playtime import Playtime
 from games_played import GamesPlayed
@@ -23,19 +23,19 @@ class Window(QWidget):
         self.button_playtime = QPushButton("Playtime")
         self.button_publishing = QPushButton("Publishing")
         self.button_developers = QPushButton("Developers")
-        self.button_recieved = QPushButton("Recieved")
+        #self.button_recieved = QPushButton("Recieved")
     
         button_layout.addWidget(self.button_games_played)
         button_layout.addWidget(self.button_playtime)
         button_layout.addWidget(self.button_publishing)
         button_layout.addWidget(self.button_developers)
-        button_layout.addWidget(self.button_recieved)
+        #button_layout.addWidget(self.button_recieved)
     
         self.button_games_played.clicked.connect(self.load_games_played)
         self.button_playtime.clicked.connect(self.load_playtime)
         self.button_publishing.clicked.connect(self.load_publishing)
         self.button_developers.clicked.connect(self.load_developers)
-        self.button_recieved.clicked.connect(self.load_recieved)
+        #self.button_recieved.clicked.connect(self.load_recieved)
 
         # main_layout.addLayout(button_layout, 1)
         main_layout.addLayout(button_layout, 0)
@@ -81,6 +81,12 @@ class Window(QWidget):
     def load_playtime(self):
         self.clear_canvas()
         self.current_view = Playtime(self.df, self.figure)
+        controls_scroll = QScrollArea()
+        controls_scroll.setWidgetResizable(True)
+        controls_scroll.setMinimumWidth(220)
+        controls_scroll.setMaximumWidth(270)
+        controls_scroll.setWidget(self.current_view.controls)
+        self.sub_controls.addWidget(controls_scroll)
         self.canvas.draw()
 
     def load_publishing(self):

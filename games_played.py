@@ -81,7 +81,7 @@ class GamesPlayed:
         self.axs.clear()
 
         if (option == "Number of Games"):
-            self.categorical_relevancy(n=5, column="categories", include_other=True, normalize=True)
+            self.categorical_relevancy(n=5, column="genres", include_other=True, normalize=False)
         elif (option == "User Engagement"):
             self.user_engagement(max_games=250, x_metric="estimated_owners", group_col="genres", selected_group="All", log_x=True, log_y=True)
         elif (option == "User Playtime"):
@@ -92,7 +92,7 @@ class GamesPlayed:
     def initial_overview(self):
         print("games_played")
         self.axs = self.fig.add_subplot()
-        self.categorical_relevancy(n=5, column="categories", normalize=True, include_other=True)
+        self.categorical_relevancy(n=5, column="genres", normalize=False, include_other=True)
 
     def playtime_relevancy(self, n, metric, window, log_scale, sort_by):
         MAX_N_GAMES = 25
