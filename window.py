@@ -23,32 +23,31 @@ class Window(QWidget):
         self.button_playtime = QPushButton("Playtime")
         self.button_publishing = QPushButton("Publishing")
         self.button_developers = QPushButton("Developers")
-        #self.button_recieved = QPushButton("Recieved")
+        self.button_recieved = QPushButton("Recieved")
     
         button_layout.addWidget(self.button_games_played)
         button_layout.addWidget(self.button_playtime)
         button_layout.addWidget(self.button_publishing)
         button_layout.addWidget(self.button_developers)
-        #button_layout.addWidget(self.button_recieved)
+        button_layout.addWidget(self.button_recieved)
     
         self.button_games_played.clicked.connect(self.load_games_played)
         self.button_playtime.clicked.connect(self.load_playtime)
         self.button_publishing.clicked.connect(self.load_publishing)
         self.button_developers.clicked.connect(self.load_developers)
-        #self.button_recieved.clicked.connect(self.load_recieved)
+        self.button_recieved.clicked.connect(self.load_recieved)
 
-        # main_layout.addLayout(button_layout, 1)
-        main_layout.addLayout(button_layout, 0)
-        self.plot_area_layout = QHBoxLayout()
+        main_layout.addLayout(button_layout, 1)
+        plot_area_layout = QHBoxLayout()
 
         self.figure = plt.figure(figsize=(16, 12))
         self.canvas = FigureCanvas(self.figure)
-        self.plot_area_layout.addWidget(self.canvas, 4)
+        plot_area_layout.addWidget(self.canvas, 4)
 
         self.sub_controls = QVBoxLayout()
         self.sub_controls.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.plot_area_layout.addLayout(self.sub_controls, 0)
-        main_layout.addLayout(self.plot_area_layout, 1)
+        plot_area_layout.addLayout(self.sub_controls, 0)
+        main_layout.addLayout(plot_area_layout, 1)
 
         self.current_view = None
         self.load_games_played()
@@ -57,20 +56,20 @@ class Window(QWidget):
         if self.current_view is not None:
             if hasattr(self.current_view, "disconnect"):
                 self.current_view.disconnect()
-            if isinstance(self.current_view, QWidget):
-                self.current_view.setParent(None)
-                self.current_view.deleteLater()
 
-        self.canvas.show()
         self.figure.clear()
         self.current_view = None
 
+        # Clear any sub controls
         while self.sub_controls.count() > 0:
             item = self.sub_controls.takeAt(0)
             widget = item.widget()
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
+
+        # Restore the shared Matplotlib canvas
+        self.canvas.show()
 
     def load_games_played(self):
         self.clear_canvas()
@@ -99,7 +98,7 @@ class Window(QWidget):
         self.clear_canvas()
         self.canvas.hide()
         self.current_view = Developers()
-        self.plot_area_layout.addWidget(self.current_view, 4)
+        self.sub_controls.addWidget(self.current_view, 4)
         self.current_view.show()
 
     def load_recieved(self):
