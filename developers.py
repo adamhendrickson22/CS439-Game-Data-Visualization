@@ -85,7 +85,7 @@ class Developers(QWidget):
         self.draw_views()
 
     def load_data(self, folder):
-        atlas = json.loads((folder / "studio_atlas.geojson").read_text())
+        atlas = json.loads((folder / "studio_atlas.geojson").read_text(encoding="utf-8"))
         self.postings_note = atlas["sources"]["postings_note"]
         shapes = gpd.GeoDataFrame.from_features(atlas["features"])
         # Both layers already use longitude and latitude, like the HW3 airport map.
